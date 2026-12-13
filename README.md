@@ -14,6 +14,44 @@ noisy audio samples, the SQL queries and the prompt-iteration log.
 
 The lender ("Ghar Home Loans") and all customers are fictional.
 
+![Try-a-call simulator in replay demo mode](docs/screenshots/desktop.png)
+
+## Try a call
+
+The live page opens on **Try a call**, a call simulator with two honest modes:
+
+| Mode | Where | What happens |
+|---|---|---|
+| **Demo (replay)** | GitHub Pages, or any static host | Steps through *recorded* evaluation calls of the best configuration, turn by turn, with the flow stage, intent and collected facts (and gTTS audio where it was recorded). No model runs; the banner says so. |
+| **Live** | `python serve.py` on your machine | The page finds `/api/health` and switches to a text box: you are the customer and the real agent answers through the model you configured. Tick *Speak Priya's replies* to hear them with the browser's voice. |
+
+```mermaid
+flowchart LR
+  B[Browser page] -- GET /api/health --> S{serve.py running?}
+  S -- no --> R[Replay recorded calls<br/>docs/data.json]
+  S -- yes --> L[POST /api/start, /api/turn]
+  L --> A[Agent + flow engine + guardrails]
+  A --> M{LLM_PROVIDER}
+  M -- ollama --> O[Local Ollama model]
+  M -- openai --> H[Hosted OpenAI-compatible API]
+```
+
+### Model providers
+
+Set these in `.env` (copy [`.env.example`](.env.example)) or the environment:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LLM_PROVIDER` | `ollama` | `ollama` for local open-source models, `openai` for any OpenAI-compatible API (OpenAI, Groq, Together, OpenRouter) |
+| `LLM_MODEL` | `qwen2.5:3b` | Model name for that provider |
+| `OLLAMA_URL` | `http://localhost:11434/api/chat` | Ollama endpoint |
+| `LLM_BASE_URL` | `https://api.openai.com/v1` | Base URL of the OpenAI-compatible API |
+| `LLM_API_KEY` | – | Required when `LLM_PROVIDER=openai`; the server refuses to start without it |
+| `AGENT_VARIANT` / `PORT` | `few_shot` / `8000` | Prompt variant and port for `serve.py` |
+
+All results in this README were measured with local Ollama models. The hosted-provider path is covered by unit tests
+with a mocked HTTP call only; it has not been evaluated against a real hosted model.
+
 ## What it does
 
 ```
@@ -127,13 +165,15 @@ Word error rate, English: 9.7% clean, 35.6% at 5 dB; Hindi: 61.0% clean (61.0% l
 ```bash
 python3.11 -m venv .venv && .venv/bin/pip install -r requirements-voice.txt pytest ruff
 ollama pull qwen2.5:3b && ollama pull llama3.2:3b && ollama pull gemma2:2b
-.venv/bin/python talk.py --voice                 # be the customer; hear Priya's replies
+.venv/bin/python talk.py --voice                 # be the customer; hear Priya's replies (macOS afplay)
+.venv/bin/python serve.py                        # web call simulator in live mode: http://localhost:8000
 .venv/bin/python run_eval.py                     # 6 configurations x 26 personas (cached model calls)
 .venv/bin/python analyze.py                      # SQLite + sql/analytics.sql -> results/analytics.json
 .venv/bin/python run_voice_eval.py               # Whisper under noise
 .venv/bin/python report.py                       # tables in this README
 .venv/bin/python build_page.py --repo https://github.com/S-Harshni/Voice-Sales-Agent --author "S Harshni"
-.venv/bin/pytest -q                              # 25 tests, scripted model, no LLM or audio needed
+.venv/bin/pytest -q                              # 31 tests, scripted / mocked model, no LLM or audio needed
+npm install && npx playwright install chromium && npx playwright test   # page: replay demo at 375 / 768 / 1280 px
 ```
 
 ## Project layout
@@ -153,6 +193,7 @@ src/voiceagent/
   voice/         gTTS, noise mixing at a target SNR, Whisper
 data/            test personas, dev personas, voice utterances
 sql/analytics.sql
+serve.py         local web server + live call API for the simulator (docs/ is the page)
 notes/PROMPT_ITERATIONS.md   every prompt / flow change and what it fixed (dev set only)
 ```
 
@@ -160,4 +201,5 @@ notes/PROMPT_ITERATIONS.md   every prompt / flow change and what it fixed (dev s
 
 - Customers are simulated by a 3B model, which sometimes misstates its own facts; those slips count against the agent.
 - 26 personas is a small test set; the numbers compare configurations on the same calls rather than claim a benchmark.
+- The web simulator is text-in; speech-to-text runs only in the Python voice evaluation, not in the browser.
 - Speech is turn-based (no streaming or barge-in), and latency is measured on a laptop CPU/GPU, not a production cluster.
